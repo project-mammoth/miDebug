@@ -1,7 +1,4 @@
 #!/usr/bin/env python
-#
-# Getting instructions:
-# cat x86reference.xml | grep '<mnem>'| sed -e 's/^.*<mnem>\(.*\)<\/mnem>.*$/\1/'  | sort | uniq > ../midi/all_instructions.txt
 
 
 from mido import Message
@@ -15,15 +12,17 @@ import argparse
 from datetime import datetime
 import json
 import os
+import platform
 import sys
 
-TEST_BIN = r'C:\Windows\System32\calc.exe'
+WIN_TEST_BIN = r'C:\Windows\System32\calc.exe'
+LINUX_TEST_BIN = r'/bin/ls'
 
 
 def parse_instruction(instruction):
     parts = instruction.split()
     parts.extend([None, None])
-    return parts[:3] 
+    return parts[:3]
 
 def generate_midi(
         pid=None, binary=None, midi_file=None, num=9999999999, trace_file=None,
@@ -41,7 +40,7 @@ def generate_midi(
         with open(trace_file, 'w') as trace_fh:
             for line in trace_data:
                 trace_fh.write(line + '\n')
-    
+
     with open('trace_full.txt', 'w') as trace_fh:
         for line in full_trace_data:
             trace_fh.write(line + '\n')
@@ -88,7 +87,7 @@ def trace(binary, pid, num, trace_file=None):
     if breakpoint:
         # set breakpoint
         r2.cmd('dc')
-    
+
     start_time = datetime.now()
     while count <= num:
         # json dump for a single instruction looks like this:
@@ -120,6 +119,8 @@ def trace(binary, pid, num, trace_file=None):
             continue
 
         opcode = instruction['opcode']
+        # TODO: Log these fields so we can do something more interesting with
+        # the other instruction data.
         mnemonic, _, _ = parse_instruction(opcode)
         trace_data.append(mnemonic)
         full_trace_data.append(opcode)
@@ -130,7 +131,7 @@ def trace(binary, pid, num, trace_file=None):
         count += 1
         if count % 10000 == 0:
             now = datetime.now()
-            elapsed_time = now - start_time 
+            elapsed_time = now - start_time
             # TODO fix type mismatch / math error
             instructions_per_second = count / elapsed_time.seconds
             print('Instructions: {0:d}, Elapsed time: {1!s}, instructions/second: {2!s}'.format(
@@ -186,12 +187,17 @@ if __name__ == '__main__':
         sys.exit(1)
 
     if args.test_binary:
-        binary = TEST_BIN
-    else:
-        binary=args.binary
+        if platform.system() == 'Linux':
+            binary = LINUX_TEST_BIN
+        elif platform.system() == 'Windows':
+            binary = WIN_TEST_BIN
+        else:
+            print(f'No binary for f{platform.system()}')
+            sys.exit(1)
+    if args.binary:
+        binary = args.binary
+
     generate_midi(
             pid=args.pid, binary=binary, midi_file=args.midi_file,
             num=args.num_instructions, trace_file=args.trace_file, note_length=args.note_length,
             note_base=args.note_base, combine_notes=args.combine_notes, scale_name=args.scale)
-
-    

@@ -1,6 +1,28 @@
 # miDebug
 Generate MIDI output from program execution traces
 
+# About
+Generates MIDI music based on the x86 instructions run by a computer process
+during execution.  It can attach to an existing process to generate notes
+starting from that point in the execution. It maps each instruction type to a
+different note in a selected scale and each time that instruction is run during
+execution it will generate the corresponding note.
+
+We (Project Mammoth) used this to generate a "MIDI Trace" for a process running
+that had a simple software vulnerability that we exploited in order to capture
+the "sound" of the shellcode and put that into a song called Debugged that you
+can [listen to here](TODO).
+
+# Install
+Install radare2 [from here](https://rada.re/n/radare2.html)
+
+
+```
+pip install pipenv
+mkdir midebug && cd midebug && pipenv shell
+pip install -r requirements.txt
+```
+
 # Usage
 ```
 $ ./miDebug.py -h
@@ -27,3 +49,15 @@ optional arguments:
   -N NOTE_BASE, --note_base NOTE_BASE
                         First note to start midi from
 ```
+
+# Notes
+* Here's a good way to generate a list of all x86 instructions from the [ref.x86asm.net/](http://ref.x86asm.net/) reference site.
+```
+curl http://ref.x86asm.net/x86reference.xml | grep '<mnem>'| sed -e 's/^.*<mnem>\(.*\)<\/mnem>.*$/\1/'  | sort | uniq > all_instructions.txt
+```
+* This is experimental software!
+* Uses [radare2-pipe](https://github.com/radareorg/radare2-r2pipe) debugging interface.
+
+# FAQ
+* How does it sound?
+ * Kinda like this!
