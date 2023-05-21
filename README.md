@@ -57,6 +57,7 @@ curl http://ref.x86asm.net/x86reference.xml | grep '<mnem>'| sed -e 's/^.*<mnem>
 ```
 * This is experimental software!
 * Uses [radare2-pipe](https://github.com/radareorg/radare2-r2pipe) debugging interface.
+* Good [radare2 command reference](https://github.com/radareorg/radare2/blob/master/doc/intro.md)
 
 # FAQ
 * How does it sound?
