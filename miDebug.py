@@ -1,4 +1,19 @@
 #!/usr/bin/env python
+#
+# See https://github.com/project-mammoth/miDebug for details
+#
+# radare hints
+# pd - show dissassembly
+# db <addr> - set breakpoint at addr
+# dr - show registers
+# dr esp - show esp register
+# ds 1 - step 1 instruction
+# dc - continue execution
+# is~main - show info on symbol "main"
+# ood - open in debug mode
+# Show symbols:
+#   fs symbols - to select only symbol flagspace
+#   f - show flagspace (now symbols)
 
 
 from mido import Message
@@ -17,6 +32,8 @@ import platform
 import pprint
 import sys
 
+# How long of a nop sled to detect
+NOPSLED_LEN = 4
 WIN_TEST_BIN = r'C:\Windows\System32\calc.exe'
 LINUX_TEST_BIN = r'/bin/ls'
 MAP_MODES = [
@@ -63,6 +80,8 @@ def generate_midi(
         notes[opcode] = pitch_obj.midi
 
     if midi_file:
+        print(
+            f'Writing MIDI file with {len(opcode_trace)} notes to {midi_file}.')
         mid = MidiFile()
         track = MidiTrack()
         mid.tracks.append(track)
@@ -109,7 +128,7 @@ def parse_instruction(instruction):
     return parts[:3]
 
 
-def trace(binary, pid, num):
+def trace(binary, pid, num, shellcode_canary=None, breakpoint_symbol=None):
     """
     Traces a given binaries execution and returns the disassembled output.
 
@@ -117,6 +136,9 @@ def trace(binary, pid, num):
         binary(str): The binary to execute and trace.
         pid(int): The PID of the program to trace.
         num(int): The number of instructions to execute and trace.
+        shellcode_canary(str): See --shellcode_canary for details.
+        breakpoint_symbol(str): The symbol name to set a breakpoint on and to
+                start tracing from.
 
     Returns:
         (opcode_trace(list[str]): Just the opcodes of what was executed in order.
@@ -132,14 +154,34 @@ def trace(binary, pid, num):
     instruction_trace = []
     opcodes_seen = []
     opcodes_count = {}
-    print('Opening {0:s}'.format(binary))
-    r2 = r2pipe.open(binary)
-    # "open in debug mode"
-    r2.cmd('ood')
+    print(f'Opening {binary if binary else pid} for execution tracing.')
 
-    #  if breakpoint:
-        #  # "continue execution of all children"
-        #  r2.cmd('dc')
+    if pid:
+      #r2 = r2pipe.open()
+      r2 = r2pipe.open(binary)
+      # "attach and select pid"
+      r2.cmd(f'dpa {pid}')
+    else:
+      r2 = r2pipe.open(binary)
+      # "open in debug mode"
+      r2.cmd('ood')
+
+    if breakpoint_symbol:
+      address = None
+      symbols = r2.cmdj('fj')
+      for symbol in symbols:
+        if symbol.get('name', None) == breakpoint_symbol:
+          address = symbol['offset']
+          print(f'Found breakpoint symbol at offset {address}, setting breakpoint.')
+      if not address:
+        print(f'Could not find address for symbol {breakpoint_symbol}.')
+        print('Make sure the symbol is the format as radare2 would represent it')
+      else:
+        # Add breakpoint
+        r2.cmd(f'db {address}')
+        # Continue execution
+        r2.cmd('dc')
+        # print(r2.cmd('px @esp - 20'))
 
     start_time = datetime.now()
     print(f'Will trace execution for {num} instructions...')
@@ -164,7 +206,6 @@ def trace(binary, pid, num):
         #  'val': 18446744073709547520}
 
         # "Dissassemble 1 instruction from current execution point"
-        #instruction = r2.cmdj('pdj 1')[0]
         instruction = r2.cmdj('pdej 1')[0]
         try:
           opcode = instruction['opcode']
@@ -172,16 +213,22 @@ def trace(binary, pid, num):
           print(
               f'Error: Instruction {instruction} at count {count} has no '
               f'opcode: {e}')
-          sys.exit(1)
+          print('Register list:')
+          print(r2.cmd('dr'))
+          break
 
-        # TODO: Log these fields so we can do something more interesting with
-        # the other instruction data.
         mnemonic, _, _ = parse_instruction(opcode)
         opcode_trace.append(mnemonic)
         instruction_trace.append(opcode)
         opcodes_count[mnemonic] = opcodes_count.get(mnemonic, 0) + 1
         if not mnemonic in opcodes_seen:
             opcodes_seen.append(mnemonic)
+        if shellcode_canary and opcode == shellcode_canary:
+          print(f'Found shellcode canary at instruction/note offset: {count+1}')
+        if opcode_trace[-NOPSLED_LEN:] == ['nop' for x in range(NOPSLED_LEN)]:
+          print(
+              f'Found {NOPSLED_LEN} bytes of NOP sled at instruction/note '
+              f'offset: {count+1}')
 
         # "Step in"
         r2.cmd('ds')
@@ -191,8 +238,9 @@ def trace(binary, pid, num):
             elapsed_time = now - start_time
             # TODO fix type mismatch / math error
             instructions_per_second = count / elapsed_time.seconds
-            print('Instructions: {0:d}, Elapsed time: {1!s}, instructions/second: {2!s}'.format(
-                count, elapsed_time, instructions_per_second))
+            print('Instructions: {0:d}, Elapsed time: {1!s}, '
+                  'instructions/second: {2!s}'.format(
+                      count, elapsed_time, instructions_per_second))
 
     print(f'Traced {len(opcode_trace)} instructions')
     print(f'Saw {len(opcodes_seen)} unique opcodes')
@@ -211,6 +259,10 @@ def write_tracefile(instruction_trace, trace_file):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
+    parser.add_argument(
+            '-B', '--breakpoint_symbol',
+            help='A symbol name to set a break point on and to start tracing '
+            'from.')
     parser.add_argument(
             '-c', '--combine_notes', action="store_true",
             help='Combine repeating notes into a single note.')
@@ -246,7 +298,14 @@ if __name__ == '__main__':
             help='How instructions are mapped to notes. Default is "ascending" '
             'based on the order the instructions were encountered.  Use '
             '--map_mode list to see all map modes.')
+    parser.add_argument(
+            '-C', '--shellcode_canary', default='int 0x80',
+            help='String of disassembled instruction to print location of '
+            'during execution. Must match radare2 intel disassembly format. '
+            '(default: "int 0x80")')
+
     args = parser.parse_args()
+    # int 0x80
 
     if args.list_scales:
         for name in scale.__all__:
@@ -263,9 +322,9 @@ if __name__ == '__main__':
       sys.exit(1)
     map_mode = args.map_mode.lower()
 
-    if sum([bool(args.pid), bool(args.binary), bool(args.test_binary)]) != 1:
-        print('Exactly one of --pid or --binary or --test_binary should be specified')
-        sys.exit(1)
+    #  if sum([bool(args.pid), bool(args.binary), bool(args.test_binary)]) != 1:
+        #  print('Exactly one of --pid or --binary or --test_binary should be specified')
+        #  sys.exit(1)
 
     if args.midi_file and os.path.exists(args.midi_file):
         print('Output MIDI file {0:s} already exists.  Exiting now.'.format(args.midi_file))
@@ -280,12 +339,17 @@ if __name__ == '__main__':
             print(f'No binary for f{platform.system()}')
             sys.exit(1)
         print(f'Using test binary {binary}')
+    binary = None
     if args.binary:
         binary = args.binary
 
-
+    print('#' * 58)
+    print("_.~\"~._.~\"~._   <(''<)   miDebug   (> '')>   _.~\"~._.~\"~._")
+    print('#' * 58)
     opcode_trace, instruction_trace, opcodes, opcodes_count = trace(
-            binary=binary, pid=args.pid, num=args.num_instructions)
+            binary=binary, pid=args.pid, num=args.num_instructions,
+            shellcode_canary=args.shellcode_canary,
+            breakpoint_symbol=args.breakpoint_symbol)
 
     if map_mode == 'alphabetical':
         opcodes = sort(opcodes)
@@ -306,3 +370,4 @@ if __name__ == '__main__':
             trace_file=args.trace_file, note_length=args.note_length,
             note_space=args.note_space, note_base=args.note_base,
             combine_notes=args.combine_notes, scale_name=args.scale)
+            
