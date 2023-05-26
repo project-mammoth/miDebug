@@ -354,7 +354,7 @@ if __name__ == '__main__':
     if map_mode == 'alphabetical':
         opcodes = sort(opcodes)
     elif map_mode == 'descending':
-        opcodes = reverse(opcodes)
+        opcodes.reverse()
     elif map_mode == 'frequency':
         print('Using opcode frequency to map to notes:')
         pprint.pprint(opcodes_count)
