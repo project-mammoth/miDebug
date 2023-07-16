@@ -1,5 +1,5 @@
 # Using miDebug with example vulnerable code
-Note: This code is intentionally vulnerable in a trivial to exploit way so
+**WARNING**: This code is intentionally vulnerable in a trivial to exploit way so
 don't ever run this outside of testing exploitation!!
 ```
 $ sudo apt-get install gcc-multilib
