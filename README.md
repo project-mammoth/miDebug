@@ -60,7 +60,7 @@ optional arguments:
 ```
 curl http://ref.x86asm.net/x86reference.xml | grep '<mnem>'| sed -e 's/^.*<mnem>\(.*\)<\/mnem>.*$/\1/'  | sort | uniq > all_instructions.txt
 ```
-* This is experimental software!
+* This is highly experimental software!  Not likely to work without some messing around with the software and system config.
 * Uses [radare2-pipe](https://github.com/radareorg/radare2-r2pipe) debugging interface.
 * Good [radare2 command reference](https://github.com/radareorg/radare2/blob/master/doc/intro.md)
 
